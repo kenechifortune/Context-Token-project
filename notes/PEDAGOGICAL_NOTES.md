@@ -127,4 +127,4 @@ This is a finite-step projection onto the curved manifold. SR is its infinitesim
 
 ## 10. Recommended learning exercise
 
-Before running the transformer, reproduce the toy tests in `code/test_learnMdot_sr_math.py`. Understand why the parameter-space and sample-space solutions agree and why a small step along `+Mdot` improves the fidelity to the Schrodinger-evolved target more than a step along `-Mdot`.
+Before changing the transformer, run `python code/test_sr.py` and the saved-model checks in `code/check_checkpoint.py`. Use `notes/DERIVATION_CONTEXT_SR.md` to study the parameter-space/sample-space identity. Understand why a small step along `+Mdot` improves fidelity to the Schrodinger-evolved target more than a step along `-Mdot`.

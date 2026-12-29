@@ -22,4 +22,4 @@ First, summarize the project in your own words and tell me which implementation 
 
 ---
 
-After the first exchange, give ChatGPT the output of `code/run_smoke_tests.sh` and the first reproduction run. Ask it to diagnose discrepancies before proceeding.
+After the first exchange, give ChatGPT the output of `python code/test_sr.py` and `python code/run_experiment.py demo`. Ask it to diagnose discrepancies before proceeding.

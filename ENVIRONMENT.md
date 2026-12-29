@@ -1,30 +1,20 @@
-# Environment Setup
+# Environment setup
 
-## Recommended: begin with the PyTorch exact small-system code
+The maintained workflow uses Python 3.11 and the packages in `requirements_core.txt`. JAX, Equinox, and Optax are no longer needed for the active code.
 
-Create a virtual environment and install:
-
-```
+```sh
 python -m venv .venv
-source .venv/bin/activate        # Linux/macOS
-# .venv\Scripts\activate         # Windows PowerShell
-pip install -r requirements_core.txt
+# Windows PowerShell: .venv\Scripts\Activate.ps1
+# macOS/Linux: source .venv/bin/activate
+python -m pip install -r requirements_core.txt
+python code/run_experiment.py demo
+python code/test_sr.py
 ```
 
-Then run:
+For PDFs, install `requirements_report.txt`. `python code/make_report.py --run <run-folder>` creates the report. Poppler is needed only when requesting page previews with `--render` or `--render-report`.
 
-```
-bash code/run_smoke_tests.sh
-```
+The tested computation path is CPU PyTorch with exact Hilbert-space enumeration. The main launcher limits CPU thread counts and trains contexts in bounded batches. `--threads` and `--context-batch-size` adjust those runtime choices.
 
-The exploratory PyTorch implementation uses exact Hilbert-space enumeration and is intended for small systems where `2^N` is manageable.
+No Codex runtime, bundled Python, shell script, or absolute machine-specific path is required. Advanced users can supply `--report-python` when PDF packages live in a separate environment.
 
-## Optional scalable JAX path
-
-Install the packages in `requirements_jax_optional.txt`. For GPU JAX, follow the current official JAX installation instructions appropriate to the machine/CUDA version rather than blindly installing a CPU wheel.
-
-The JAX script was inherited from the original project and is intended for larger stochastic/sample-space SR experiments.
-
-## Known environment note from the packaging session
-
-At packaging time, the available environment had PyTorch, JAX, NumPy, SciPy, and Matplotlib, but did not have Equinox or Optax. Therefore the independent SR math tests and PyTorch smoke tests were executable here, while the full JAX/Equinox run was only syntax-checked. See `TEST_STATUS.md`.
+See `README.md` for the full training/SR/refinement commands.

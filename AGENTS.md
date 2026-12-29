@@ -54,6 +54,71 @@ The numerical core parses arguments and creates state at module load; prefer
 its CLI to importing it casually. Tests load definitions before its `Main`
 section marker, so preserve that boundary or update the tests with any refactor.
 
+## Pretraining methods
+
+Select a method with core `--fit-mode trajectory`, `anchor`, or
+`neighborhood_walk`. All three use the same context-conditioned decoder
+`psi_theta(M)`. Here `theta` denotes trainable decoder weights, `M` is a matrix
+of context tokens, and `M0` is the fixed initial-context buffer. The physical
+initial state `psi0` has equal amplitudes over every computational-basis state.
+Pretraining shapes the decoder manifold before its weights are frozen for SR.
+
+### Trajectory (`trajectory`)
+
+For each training protocol and training time, learn a context `M[p,k]` jointly
+with the shared decoder weights. Initialize each context path as a small
+Gaussian random walk around `M0`, with the first context reset to `M0` after
+each optimizer update. The later contexts can move freely during fitting.
+
+By default, the target at time `t` is the normalized state
+`(I - i*t*H_p(0))*psi0`. Each target is expanded about the same initial state
+using that protocol's initial Hamiltonian. Fit these targets over
+`[0, min(fit_t_max, t_max)]` by minimizing mean infidelity, plus
+`smooth_weight * mean((M[p,k+1] - M[p,k])**2)` and optional
+`ctx_l2_weight * mean(M**2)`. Smoothness penalizes adjacent context differences;
+it is not divided by the time interval. Save the decoder and learned paths
+from the best recorded total objective. This method learns time-dependent
+contexts without the neighborhood method's radius bound.
+
+### Anchor (`anchor`)
+
+Train only the decoder weights at the fixed context `M0` to reproduce `psi0`.
+The objective is `1 - |<psi0|psi_theta(M0)>|**2`, using a normalized model state.
+There are no learned time-dependent contexts in this pretraining method.
+After fitting, save a constant path `M[p,k] = M0` for every declared protocol
+and time sample, with zero-valued training times. Repeating the anchor in the
+saved array does not create additional training targets or protocol diversity.
+Learned-path warmup therefore holds the variational state constant until SR
+starts. Anchor does not pretrain the decoder along the driven trajectory.
+
+### Neighborhood walk (`neighborhood_walk`)
+
+Use the same targets, learned context paths, joint decoder/context optimizer,
+and smoothness/L2 terms as trajectory pretraining, with two locality controls:
+
+- Add `ctx_local_weight * mean((M - M0)**2)` to the training objective.
+- Project every context onto `||M[p,k] - M0||_F <= neighborhood_radius` at
+  initialization and after each optimizer update; reset the first context to
+  `M0` as well. The radius is a Frobenius norm over the entire context matrix,
+  not an RMS distance per coordinate.
+
+The random walk supplies the initial path; Adam subsequently learns that path.
+The purpose is to fit the short-time targets using a local region of context
+space. The commonly used radius is `0.5` and local penalty weight is `0.01`.
+Both apply during pretraining only. During SR, the context can leave this ball.
+Whether locality helps fidelity is an experimental question.
+
+For trajectory and neighborhood walk, the core also supports explicitly
+requested `--training-target-method exact_trajectory`; its current validation
+requires the fitting horizon to cover `t_max`. Keep target type and checkpoint
+provenance explicit when comparing runs. The optional `--hard-initial-anchor`
+architectural flag is separate from the `anchor` pretraining method; keep its
+value consistent with checkpoint metadata and label comparisons that change it.
+
+The SR update rule is shared across methods, but their learned decoder weights
+and starting paths differ. Those differences change the tangent geometry and
+can affect fidelity after the pretraining penalties are no longer active.
+
 ## Preserve the scientific meaning
 
 1. **Separate the budgets.** Training time samples, SR rollout time samples,

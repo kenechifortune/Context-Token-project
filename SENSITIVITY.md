@@ -185,7 +185,7 @@ Numerical cutoff effects can depend strongly on float32 roundoff.
 
 The maintained core uses the learned training-context path until t=0.1, then SR.
 The 350-point grid receives an exact switch if needed. The script also supports
-the GitHub version named `context_sr_explore_torch.py`: that version starts SR at
+the older `context_sr_explore_torch.py` from Git history: that version starts SR at
 t=0 and has no context-refinement option. The plan explicitly records/prints this
 legacy behavior; requesting delayed SR or refinement with an unsupported core
 produces an error. Pass `--core PATH` to select a particular implementation.

@@ -5,8 +5,8 @@
 1. Read `README.md`, `RESEARCH_GOAL.md`, and `notes/PEDAGOGICAL_NOTES.md`.
 2. Read the SR section of the Rende paper and the architecture sections of NOQS/UNP.
 3. Create a clean Python environment.
-4. Run `bash code/run_smoke_tests.sh`.
-5. Run the preliminary reproduction script on a small CPU/GPU job.
+4. Run `python code/test_sr.py`.
+5. Run `python code/run_experiment.py demo`, then use the research commands in `README.md`.
 6. Write a one-page summary in your own words explaining `S`, `F`, tangent coverage, and the difference between the neural operator and context TDVP.
 
 ## Week 3-5: Reproduce robustly
