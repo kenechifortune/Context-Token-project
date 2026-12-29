@@ -103,7 +103,9 @@ For a request to train on 350 points, set the training grid explicitly.
   execution is requested, carry it out within the authorized scope without
   adding repeated confirmation steps.
 - Preview a sweep without `--execute` to inspect its cases and optimizer
-  budgets. The `all` suite includes model, training, and direct SR settings;
+  budgets. With no supplied checkpoints, the default is `all`: initial
+  pretraining must be included when assessing architecture/training effects.
+  The `all` suite includes model, training, and direct SR settings;
   context refinement is a separate suite. Architecture/training sweeps require
   new pretraining. SR sweeps can reuse existing checkpoints.
 - Prefer serial execution with bounded context batches on this memory-limited

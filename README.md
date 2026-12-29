@@ -1,65 +1,121 @@
-# Context-Space SR/TDVP for Neural Quantum States
+# Context-space SR for neural quantum states
 
-## Start here
+Compare trajectory, anchor, and neighborhood-walk pretraining for a context-conditioned transformer quantum state. During rollout, the decoder is frozen and only context tokens evolve. The maintained implementation uses PyTorch and exact enumeration of a small driven Ising lattice.
 
-This folder is a self-contained research handoff for a student project on **context-only quantum dynamics**.
+## Install
 
-The central research question is:
+Use Python 3.11, the tested version. From this repository's root:
 
-> **Can a fixed neural-network quantum-state decoder, conditioned only by a small set of context tokens `M`, form a reusable low-dimensional variational manifold for quantum time evolution, with `Mdot` determined directly by physics through TDVP / stochastic reconfiguration rather than predicted by a neural operator?**
+```sh
+python -m venv .venv
+# Windows PowerShell: .venv\Scripts\Activate.ps1
+# macOS/Linux: source .venv/bin/activate
+python -m pip install -r requirements_core.txt
+```
 
-The project grew out of the NOQS and UNP architectures in the included reference papers. In those works a neural operator maps a time-dependent Hamiltonian to context tokens `M(t)` or `Mdot(t)`. Here we deliberately remove the neural operator and ask a more basic representation question:
+The CPU implementation is the tested path. Exact enumeration costs grow exponentially with the number of spins.
 
-1. Fix a transformer NQS decoder `psi_theta(sigma; M)`.
-2. Treat only `M` as dynamical coordinates.
-3. Compute the best local velocity `Mdot` by projecting the Schrodinger vector field onto the context tangent space.
-4. Evolve `M(t)` and measure how faithfully the resulting state tracks exact quantum dynamics.
+## Parameter sensitivity: pretraining and SR
 
-This separation is scientifically useful because it distinguishes two questions that were mixed together in the original neural-operator construction:
+The parameter sweep includes initial pretraining and SR by default:
 
-- **Representation:** Is the context-conditioned NQS manifold expressive enough to contain the relevant quantum trajectories?
-- **Amortization:** Can a neural operator efficiently predict the correct path on that manifold from `H(t)`?
+```sh
+python code/sweep_fidelity.py --out runs/sensitivity_all
+```
 
-If context-only TDVP works, the neural operator is not fundamentally needed to *define* the dynamics. It can instead be interpreted as an amortized solver for a lower-dimensional physics-derived latent flow.
+This previews 51 newly pretrained models and 72 SR evaluations across the three
+methods. The baseline uses 350 initial training points, 2,000 pretraining updates,
+and 350 rollout points. Add `--execute` to run. Use `--suite training` to focus on
+pretraining parameters, or `--suite sr --checkpoints <run>` for SR-only comparisons
+using existing weights. See [SENSITIVITY.md](SENSITIVITY.md) for ranges, runtime
+considerations, resumability, and ranking definitions.
 
-## What is currently promising
+## Start with a small demo
 
-For an exploratory exact-Hilbert-space `3 x 2` TFIM (`N=6`), a small transformer with only 24 real context coordinates was trained on one smooth Fourier-series trajectory. The transformer was then frozen and only `M(t)` was evolved by context-space SR/TDVP on four qualitatively different out-of-distribution drives. Preliminary mean OOD fidelity was about `0.983`, final-time OOD fidelity about `0.956`, and mean optimal tangent-space coverage about `0.856`. An anchor-only model that learned only the initial state performed much worse. See `results/preliminary/PRELIMINARY_RESULTS.md`.
+```sh
+python code/run_experiment.py demo
+python code/run_experiment.py status --out runs/demo
+```
 
-These small-system observations are **not yet publication-quality evidence**. Their value is that they identify sharp hypotheses that can be tested at larger size and with stronger controls.
+The demo runs all three methods on two spins, width 8, two context tokens, 20 pretraining updates, and 12 rollout points. It is a plumbing check, not the full research experiment. Results and plots are written under `runs/demo/`.
 
-## Suggested order for a new student
+## Run the research comparison
 
-1. Read `RESEARCH_GOAL.md`.
-2. Read `notes/PEDAGOGICAL_NOTES.md`.
-3. Run `bash code/run_smoke_tests.sh`.
-4. Reproduce the small `N=6` experiment with `bash code/reproduce_preliminary.sh`.
-5. Read `EXPERIMENT_ROADMAP.md` and choose one focused extension.
-6. Keep a research log with exact commands, git commit hashes, random seeds, and output folders.
+These commands separate the two optimizer budgets explicitly. Full settings can take hours or days on a CPU.
 
-## Code map
+### 1. Pretrain the three decoders
 
-- `code/context_sr_explore_torch.py` — simplest exact-Hilbert-space exploratory implementation; best place to learn the method and modify small-system experiments.
-- `code/learnMdot_sr_jax.py` — scalable JAX/Equinox implementation with SR/sample-space backends; intended for larger Monte Carlo work.
-- `code/learnMdot_local_projection.py` — earlier finite-step local-projection formulation; useful as an independent comparison against infinitesimal SR/TDVP.
-- `code/learnMdot_best_original.py` — original FNO-based baseline supplied before the context-only modifications.
-- `code/test_learnMdot_sr_math.py` — independent mathematical tests of the SR equations and sample-space identity.
-- `code/validate_torch_sr.py` — portable checkpoint-level checks of the SR direction and control-affine identity.
-- `code/reproduce_preliminary.sh` — commands for the main small-system preliminary experiments.
-- `code/run_smoke_tests.sh` — fast sanity checks.
+```sh
+python code/run_experiment.py train --out runs/pretrained
+```
 
-## Reference papers
+Defaults: a 3 x 2 lattice, width 96, eight context tokens, eight heads, four layers, one training protocol, 70 training time points in `[0, 0.1]`, and 2,000 Adam updates. This stage trains decoder weights and the training context paths, then stops. To use the earlier four-protocol pretraining configuration, add `--train-protocols 4`.
 
-The included PDFs are the two project-origin papers and the Rende et al. scalable SR paper. They were supplied in the research conversation and are included here for the student's convenience.
+### 2. Run direct SR with frozen decoders
 
-## Important scientific discipline
+```sh
+python code/run_experiment.py sr --checkpoints runs/pretrained --time-points 350 --out runs/sr350
+```
 
-Do not optimize for attractive plots. Try to falsify the central hypothesis. Always include baselines, report failures, and distinguish:
+Architecture and original pretraining settings are inferred from the checkpoints. No new decoder training occurs. Each method uses learned path 0 through `t = 0.1`, followed by context-only SR to `t = 1` on one Gaussian-pulse OOD test.
 
-- decoder/manifold error,
-- local tangent projection error,
-- numerical integration error,
-- Monte Carlo/statistical error,
-- generalization error.
+### 3. Add context-only optimizer refinement
 
-A negative result about where the context manifold fails can be scientifically valuable if it is systematic and well diagnosed.
+```sh
+python code/run_experiment.py refine --checkpoints runs/pretrained --time-points 350 --context-updates 5000 --baseline runs/sr350 --out runs/refined
+```
+
+At every active interval, Heun SR supplies an initial proposal. Adam then updates only the context to match the previous variational state evolved over that interval. The exact reference trajectory is used only for evaluation. The best context iterate is retained; there is no early stopping.
+
+The 350-point grid gains an exact `t = 0.1` switch, giving 351 saved states and 315 SR intervals. With 5,000 updates per interval, that is 1,575,000 context updates per method. `--train-updates` applies only to pretraining; `--context-updates` applies only to `refine`.
+
+## Resume and inspect
+
+Repeat the same command and output folder to resume. Settings are checked before reuse, and the computation source is captured in each run. Pretraining checkpoints save every 25 updates; context-refinement checkpoints save every 500 updates by default. Partial interval checkpoints include the Adam state.
+
+`status` reads saved progress and its timestamp. After a reboot or a stopped worker, rerun the original command to continue computation.
+
+```sh
+python code/run_experiment.py status --out runs/refined
+python code/analyze_results.py --run runs/refined --baseline runs/sr350
+```
+
+Each method has a `run.log`, `model.pt`, `summary.json`, and `results.npz`. Analysis produces `report_data.json`, a fidelity comparison, and diagnostic figures. Models, data, and generated reports stay local by default.
+
+## Optional PDF report
+
+```sh
+python -m pip install -r requirements_report.txt
+python code/make_report.py --run runs/refined
+```
+
+Alternatively, add `--pdf` to a `demo`, `sr`, or `refine` command. PDFs go to `output/pdf/`. Add `--render` to `make_report.py`, or `--render-report` to the launcher, to create page previews; this optional step requires Poppler's `pdftoppm` on PATH. Ordinary PDF creation does not require Poppler.
+
+## Maintained code
+
+| File | Purpose |
+|---|---|
+| `code/run_experiment.py` | Main launcher: `demo`, `train`, `sr`, `refine`, and `status`. |
+| `code/sweep_fidelity.py` | Plan/run controlled parameter sweeps and rank paired fidelity changes. See [SENSITIVITY.md](SENSITIVITY.md). |
+| `code/context_sr.py` | Model, Hamiltonian, training, SR, context refinement, and checkpoint recovery. Advanced single-method CLI. |
+| `code/analyze_results.py` | Validate saved results, compare an explicitly supplied baseline, and create plots. |
+| `code/make_report.py` | Create a PDF from validated analysis data. |
+| `code/test_sr.py` | Regression checks for SR, warmup, optimizer counts, recovery, and launcher stage selection. |
+| `code/check_checkpoint.py` | Additional direction, control-affine, and finite-difference checks on a saved model. |
+
+```sh
+python code/test_sr.py
+python code/check_checkpoint.py --model runs/demo/d_model_08/trajectory/model.pt
+```
+
+Every script supports `--help`. The files listed above form the maintained workflow. Older JAX/FNO implementations, shell wrappers, and one-off scripts in historical repository revisions are outside this workflow. A pre-cleanup backup may also exist locally in `local_archive/`, which is ignored by Git.
+
+## Interpretation and project notes
+
+Training targets for trajectory/walk are normalized first-order states `(I - i t H(0)) psi0`; anchor fits the initial state. A test's learned warmup is a replay of a training path, not a fit to the unseen test field. Neighborhood radius and training penalties apply during pretraining only. Numerical ranks depend on precision and cutoff. One seed and one test do not establish generalization.
+
+Background and historical results remain in `RESEARCH_GOAL.md`, `notes/`, and `results/preliminary/`. See `EXPERIMENT_ROADMAP.md` for further research questions.
+
+## Before committing
+
+Run the tests and inspect `git status --short`. `.gitignore` excludes new run outputs, temporary files, local backups, environments, and bytecode. Files already tracked by Git remain tracked; stage source and documentation explicitly to exclude unrelated existing result changes.

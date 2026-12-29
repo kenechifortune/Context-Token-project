@@ -1,0 +1,19 @@
+# Generated experiments stay local.
+/runs/
+/output/
+/tmp/
+/local_archive/
+/code/runs/
+
+# Python environments and bytecode.
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+_validate_tmp/
+
+# Local editor and OS files.
+.vscode/
+.DS_Store
+Thumbs.db

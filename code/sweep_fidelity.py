@@ -1,7 +1,8 @@
-"""Plan or run paired, one-parameter-at-a-time fidelity experiments.
+"""Plan or run paired pretraining and SR fidelity experiments.
 
-No training starts without --execute. See SENSITIVITY.md for examples and the
-meaning of the ranking. Works with context_sr.py and the older GitHub core.
+By default, vary model, initial pretraining, and SR parameters. --checkpoints
+defaults to an SR-only sweep with no new pretraining. Nothing runs without
+--execute. See SENSITIVITY.md for examples and the meaning of the ranking.
 """
 from __future__ import annotations
 
@@ -365,7 +366,8 @@ def summarize(root, plan, metric='final_fidelity'):
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog='Settings for --set: ' + ', '.join(DEFAULTS) + '\nParameters for --params/--values: ' + ', '.join(LEVELS))
-    parser.add_argument('--suite', choices=SUITES, default='sr')
+    parser.add_argument('--suite', choices=SUITES,
+        help='Default: all (model + initial pretraining + SR), or sr when --checkpoints is supplied.')
     parser.add_argument('--params', nargs='+', choices=LEVELS, help='Override the suite parameter list.')
     parser.add_argument('--set', dest='settings', action='append', default=[], metavar='KEY=VALUE', help='Override one baseline setting; repeatable.')
     parser.add_argument('--values', action='append', default=[], metavar='KEY=V1,V2', help='Override the tested levels; repeatable.')
@@ -381,7 +383,7 @@ def parse_args(argv=None):
     parser.add_argument('--execute', action='store_true', help='Actually run the saved plan; omitted means plan only.')
     parser.add_argument('--summarize', action='store_true', help='Rebuild tables/plot from completed cases; no computation.')
     parser.add_argument('--max-runs', type=int, help='Execute at most this many unfinished rollout cases this invocation.')
-    parser.add_argument('--smoke', action='store_true', help='Tiny two-spin, one-method check with one damping perturbation.')
+    parser.add_argument('--smoke', action='store_true', help='Tiny two-spin check of initial pretraining and SR perturbations.')
     return parser.parse_args(argv)
 
 
@@ -396,7 +398,8 @@ def build_plan(args):
     legacy = '--sr-start-time' not in flags
     if legacy:
         base['sr_start'] = 0.0
-    parameters = list(dict.fromkeys(args.params or SUITES[args.suite]))
+    suite = args.suite or ('sr' if args.checkpoints else 'all')
+    parameters = list(dict.fromkeys(args.params or SUITES[suite]))
     levels = {key: list(value) for key, value in LEVELS.items()}
     methods = list(dict.fromkeys(args.methods))
     if args.smoke:
@@ -404,7 +407,8 @@ def build_plan(args):
             raise ValueError('--smoke creates a tiny independent model; omit --checkpoints.')
         base.update(Lx=2, Ly=1, d_model=4, ctx_tokens=1, num_heads=1, num_layers=1,
                     train_points=3, train_updates=2, sr_points=3, t_max=0.2)
-        methods, parameters = ['trajectory'], ['sr_reg']
+        methods, parameters = ['trajectory'], ['train_lr', 'sr_reg']
+        levels['train_lr'] = [0.002, 0.004]
         levels['sr_reg'] = [0.03, 0.1]
     overrides = assignments(args.settings)
     base.update(overrides)
@@ -496,6 +500,8 @@ def main(argv=None):
         str(training_location(root, case)): case['config']['train_updates'] for case in plan['cases']}
     print(f'Plan: {len(plan["cases"])} rollout cases, {len(training_jobs)} unique new pretrained models; '
           f'{sum(training_jobs.values()):,} pretraining optimizer updates.', flush=True)
+    print('Stages: train each distinct model/context path, then freeze the decoder for SR.'
+          if training_jobs else 'Stages: reuse supplied pretrained models, then run frozen-decoder SR.')
     total_inner = 0
     for case in plan['cases']:
         config = case['config']
